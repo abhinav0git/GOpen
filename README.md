@@ -81,6 +81,18 @@ npm run electron:build
 - App only accesses files it creates
 - No data sent to third-party servers
 
+## Next Formats
+
+Planned next conversions/import flows:
+
+- `CSV`, `XLSX` -> Google Sheets
+- `DOCX`, `TXT` -> Google Docs
+- `PPTX` -> Google Slides
+- mixed file storage -> Google Drive
+- photos/videos -> Google Photos
+
+The product direction is to let users open local files directly into the corresponding Google web app instead of manually uploading/importing them first.
+
 ## Troubleshooting
 
 ### "Not authenticated"

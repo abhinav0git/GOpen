@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="grad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" style="stop-color:#667eea;stop-opacity:1" />
+      <stop offset="100%" style="stop-color:#764ba2;stop-opacity:1" />
+    </linearGradient>
+  </defs>
+  
+  <!-- Background rounded square -->
+  <rect x="40" y="40" width="432" height="432" rx="100" fill="url(#grad)"/>
+  
+  <!-- Spreadsheet icon -->
+  <g fill="white" opacity="0.95">
+    <!-- Outer border -->
+    <rect x="120" y="140" width="272" height="232" rx="16" fill="none" stroke="white" stroke-width="12"/>
+    
+    <!-- Grid lines -->
+    <line x1="120" y1="217" x2="392" y2="217" stroke="white" stroke-width="8" opacity="0.6"/>
+    <line x1="120" y1="294" x2="392" y2="294" stroke="white" stroke-width="8" opacity="0.6"/>
+    <line x1="210" y1="140" x2="210" y2="372" stroke="white" stroke-width="8" opacity="0.6"/>
+    <line x1="302" y1="140" x2="302" y2="372" stroke="white" stroke-width="8" opacity="0.6"/>
+    
+    <!-- Chart line -->
+    <polyline points="150,320 200,280 250,300 300,240 350,260" 
+              fill="none" stroke="white" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+    
+    <!-- Data points -->
+    <circle cx="200" cy="280" r="8" fill="white"/>
+    <circle cx="250" cy="300" r="8" fill="white"/>
+    <circle cx="300" cy="240" r="8" fill="white"/>
+    <circle cx="350" cy="260" r="8" fill="white"/>
+  </g>
+</svg>

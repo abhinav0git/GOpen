@@ -1,0 +1,33 @@
+const Card = ({ children, className = '' }) => {
+  return (
+    <div className={`bg-white rounded-xl border border-slate-200 shadow-sm ${className}`}>
+      {children}
+    </div>
+  );
+};
+
+const CardHeader = ({ children, className = '' }) => {
+  return (
+    <div className={`px-6 py-4 border-b border-slate-100 ${className}`}>
+      {children}
+    </div>
+  );
+};
+
+const CardContent = ({ children, className = '' }) => {
+  return (
+    <div className={`px-6 py-4 ${className}`}>
+      {children}
+    </div>
+  );
+};
+
+const CardFooter = ({ children, className = '' }) => {
+  return (
+    <div className={`px-6 py-4 border-t border-slate-100 ${className}`}>
+      {children}
+    </div>
+  );
+};
+
+export { Card, CardHeader, CardContent, CardFooter };

@@ -3,12 +3,23 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('electronAPI', {
   checkAuth: () => ipcRenderer.invoke('check-auth'),
   getAuthUrl: () => ipcRenderer.invoke('get-auth-url'),
-  uploadCSV: (filePath) => ipcRenderer.invoke('upload-csv', filePath),
+  uploadFile: (filePath) => ipcRenderer.invoke('upload-file', filePath),
+  getRecentFiles: () => ipcRenderer.invoke('get-recent-files'),
   clearAuth: () => ipcRenderer.invoke('clear-auth'),
+  quitApp: () => ipcRenderer.invoke('quit-app'),
   onFileError: (callback) => {
-    ipcRenderer.on('file-error', (event, message) => callback(message));
+    const listener = (event, message) => callback(message);
+    ipcRenderer.on('file-error', listener);
+    return () => ipcRenderer.removeListener('file-error', listener);
   },
   onAuthSuccess: (callback) => {
-    ipcRenderer.on('auth-success', (event) => callback());
+    const listener = () => callback();
+    ipcRenderer.on('auth-success', listener);
+    return () => ipcRenderer.removeListener('auth-success', listener);
+  },
+  onRecentFilesUpdated: (callback) => {
+    const listener = (event, files) => callback(files);
+    ipcRenderer.on('recent-files-updated', listener);
+    return () => ipcRenderer.removeListener('recent-files-updated', listener);
   },
 });

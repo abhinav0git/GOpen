@@ -1,45 +1,52 @@
-# CSV to Sheets
+# GOpen
 
-A simple Mac app that lets you double-click any CSV file to open it directly in Google Sheets. No more manual importing!
+A simple Mac app that lets you double-click supported local files and open them directly in the right Google app. No more manual importing.
+
+## Currently Supported
+
+- **CSV** and **XLSX** → Google Sheets
+- **DOCX** and **TXT** → Google Docs
+- **PPTX** → Google Slides
 
 ## Features
 
-- **Double-click CSV files** to open them in Google Sheets
-- **Automatic upload** to Google Drive and conversion to Sheets format
-- **Free and unlimited** - no file limits
-- **Simple Google login** - just sign in and you're done
+- **Double-click supported files** to open them in Google Workspace apps
+- **Automatic upload** to Google Drive with conversion when supported
+- **Simple Google login** through your browser
+- **Converted files are saved** to your Google Drive
+- **Local file re-open caching** for previously uploaded unchanged files
 
 ## Setup (For Developers)
 
 ### Step 1: Create Google Cloud Project
 
 1. Go to [Google Cloud Console](https://console.cloud.google.com/)
-2. Create a new project (e.g., "CSV to Sheets")
+2. Create a new project, for example: **GOpen**
 
 ### Step 2: Enable Google Drive API
 
 1. Go to **APIs & Services** → **Library**
-2. Search for "Google Drive API" and enable it
+2. Search for **Google Drive API** and enable it
 
 ### Step 3: Create OAuth Credentials
 
 1. Go to **APIs & Services** → **Credentials**
 2. Click **+ CREATE CREDENTIALS** → **OAuth client ID**
-3. Configure OAuth consent screen (if prompted):
+3. Configure OAuth consent screen if prompted:
    - User Type: **External**
-   - App name: CSV to Sheets
-   - Add your email as test user
+   - App name: **GOpen**
+   - Add your email as a test user
 4. Create OAuth client:
    - Application type: **Web application**
-   - Name: CSV to Sheets
+   - Name: **GOpen**
    - Authorized redirect URIs: `http://localhost:3000/oauth2callback`
    - Click **Create**
 
 ### Step 4: Add Credentials to App
 
 1. Download the JSON file
-2. Rename to `credentials.json`
-3. Place it in the app root directory (next to `package.json`)
+2. Rename it to `credentials.json`
+3. Place it in the app root directory next to `package.json`
 
 ### Step 5: Run the App
 
@@ -59,53 +66,64 @@ npm run electron:build
 1. Open the app
 2. Click **Sign in with Google**
 3. Approve access in your browser
-4. Done! Now **double-click any CSV file** to open it in Google Sheets
+4. Double-click a supported file on your Mac:
+   - CSV or XLSX → Google Sheets
+   - DOCX or TXT → Google Docs
+   - PPTX → Google Slides
 
 ## How It Works
 
-1. User double-clicks a CSV file
+1. User double-clicks a supported local file
 2. App uploads it to Google Drive via API
-3. Google converts it to a Sheets document
-4. App opens the file in your browser
-5. File is saved in your Drive for future access
+3. Google converts it into the target Google app format when supported
+4. App opens the resulting file in the browser
+5. File is saved in the user’s Google Drive for future access
 
 ## File Locations
 
 - **Credentials**: Bundled in app as `credentials.json`
-- **Auth Token**: `~/Library/Application Support/CSV to Sheets/token.json`
+- **Auth Token**: `~/Library/Application Support/GOpen/token.json`
+- **Upload Cache**: `~/Library/Application Support/GOpen/uploaded-files.json`
 
 ## Privacy
 
-- Credentials are bundled in the app (safe for desktop apps)
-- Auth tokens stored locally on user's Mac
-- App only accesses files it creates
-- No data sent to third-party servers
+- OAuth credentials are bundled with the app
+- Auth tokens are stored locally on the user’s Mac
+- The app only accesses files it creates or uploads with its granted scope
+- No data is sent to third-party servers outside Google APIs used for conversion and storage
 
-## Next Formats
+## Planned Next File Flows
 
-Planned next conversions/import flows:
+These are the file/app directions currently noted for future expansion:
 
-- `CSV`, `XLSX` -> Google Sheets
-- `DOCX`, `TXT` -> Google Docs
-- `PPTX` -> Google Slides
-- mixed file storage -> Google Drive
-- photos/videos -> Google Photos
+- **Mixed file storage** → Google Drive
+- **Photos and videos** → Google Photos
 
-The product direction is to let users open local files directly into the corresponding Google web app instead of manually uploading/importing them first.
+Already implemented from the original roadmap:
+
+- **CSV, XLSX** → Google Sheets
+- **DOCX, TXT** → Google Docs
+- **PPTX** → Google Slides
+
+Product direction: open local files directly into the corresponding Google web app instead of requiring users to manually upload or import them first.
 
 ## Troubleshooting
 
 ### "Not authenticated"
-Click "Sign in with Google" and complete the OAuth flow.
 
-### CSV doesn't open on double-click
-Associate CSV files with this app:
-1. Right-click a CSV file → Get Info
-2. Under "Open with", select "CSV to Sheets"
-3. Click "Change All..."
+Click **Sign in with Google** and complete the OAuth flow.
+
+### Supported file does not open on double-click
+
+Associate the file type with this app:
+
+1. Right-click the file → **Get Info**
+2. Under **Open with**, select **GOpen**
+3. Click **Change All...**
 
 ### Login fails
-Make sure `credentials.json` is in the app directory and has the correct redirect URI (`http://localhost:3000/oauth2callback`).
+
+Make sure `credentials.json` is in the app directory and includes the correct redirect URI: `http://localhost:3000/oauth2callback`
 
 ## License
 

@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, shell } = require('electron');
+const { app, BrowserWindow, ipcMain, Menu, Tray, nativeImage, shell } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const http = require('http');
@@ -6,28 +6,65 @@ const crypto = require('crypto');
 const { google } = require('googleapis');
 const { OAuth2Client } = require('google-auth-library');
 
-// Google API credentials (bundled with the app)
 let oauth2Client = null;
 let drive = null;
 
-// Handle both development and packaged app paths
-const isDev = process.env.VITE_DEV_SERVER_URL;
+const isDev = Boolean(process.env.VITE_DEV_SERVER_URL);
+
+if (isDev) {
+  app.setPath('userData', path.join(app.getPath('appData'), 'gopen-dev'));
+}
+
 const RESOURCES_PATH = isDev 
   ? path.join(__dirname, '..') 
   : process.resourcesPath;
+const APP_ICON_PATH = path.join(__dirname, '..', 'public', 'icon.svg');
 const CREDENTIALS_PATH = path.join(RESOURCES_PATH, 'credentials.json');
 const TOKEN_PATH = path.join(app.getPath('userData'), 'token.json');
 const UPLOADED_FILES_PATH = path.join(app.getPath('userData'), 'uploaded-files.json');
+const RECENT_FILES_PATH = path.join(app.getPath('userData'), 'recent-files.json');
+const LOG_PATH = path.join(app.getPath('userData'), 'app.log');
+
+let uploadedFiles = new Map(); // filePath -> { id, webViewLink, uploadedAt }
+let recentFiles = [];
 
 let mainWindow = null;
+let tray = null;
+let isQuitting = false;
 let isAppReady = false;
 let pendingFile = null;
 let isHandlingFile = false;
 let lastFileOpenRequestAt = 0;
-let suppressInitialWindowUntil = Date.now() + 10000;
+let oauthServerState = null;
+let suppressInitialWindowUntil = 0;
 
-// Track uploaded files to prevent duplicates
-let uploadedFiles = new Map(); // filePath -> { id, webViewLink, uploadedAt }
+function log(level, message, data = null) {
+  const timestamp = new Date().toISOString();
+  const prefix = isDev ? '[dev] ' : '';
+  const entry = {
+    timestamp,
+    level,
+    message,
+    ...(data && { data })
+  };
+  const logLine = JSON.stringify(entry) + '\n';
+  try {
+    fs.appendFileSync(LOG_PATH, logLine);
+  } catch (err) {
+    console.error('Failed to write to log:', err);
+  }
+  console.log(`[${timestamp}] [${level}] ${prefix}${message}`, data || '');
+}
+
+function configureMacAppAsAccessory() {
+  if (process.platform !== 'darwin') {
+    return;
+  }
+
+  if (typeof app.setActivationPolicy === 'function') {
+    app.setActivationPolicy('regular');
+  }
+}
 
 function loadUploadedFiles() {
   try {
@@ -53,21 +90,109 @@ function saveUploadedFiles() {
   }
 }
 
-// Generate a unique hash for a file based on path + modified date
+function loadRecentFiles() {
+  try {
+    if (fs.existsSync(RECENT_FILES_PATH)) {
+      const data = JSON.parse(fs.readFileSync(RECENT_FILES_PATH, 'utf8'));
+      recentFiles = Array.isArray(data) ? data.slice(0, 3) : [];
+      return true;
+    }
+  } catch (err) {
+    console.error('Error loading recent files:', err);
+  }
+
+  recentFiles = [];
+  return false;
+}
+
+function saveRecentFiles() {
+  try {
+    fs.writeFileSync(RECENT_FILES_PATH, JSON.stringify(recentFiles, null, 2));
+    return true;
+  } catch (err) {
+    console.error('Error saving recent files:', err);
+    return false;
+  }
+}
+
 function getFileHash(filePath) {
   try {
-    const stats = fs.statSync(filePath);
-    const hashInput = `${filePath}:${stats.mtimeMs}`;
-    return crypto.createHash('md5').update(hashInput).digest('hex');
+    const content = fs.readFileSync(filePath);
+    return crypto.createHash('sha256').update(content).digest('hex');
   } catch (err) {
+    console.error('Error hashing file:', err);
     return null;
   }
 }
 
-function extractCSVFileFromArgs(argv = []) {
+function getRecentTargetLabel(filePath) {
+  const fileType = getFileType(filePath);
+
+  if (fileType === 'spreadsheet') {
+    return 'Google Sheets';
+  }
+
+  if (fileType === 'document') {
+    return 'Google Docs';
+  }
+
+  if (fileType === 'presentation') {
+    return 'Google Slides';
+  }
+
+  return 'Google Drive';
+}
+
+function emitRecentFilesUpdated() {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('recent-files-updated', recentFiles.slice(0, 3));
+  }
+}
+
+function removeRecentFile(filePath) {
+  const nextRecentFiles = recentFiles.filter((file) => file.filePath !== filePath);
+
+  if (nextRecentFiles.length === recentFiles.length) {
+    return;
+  }
+
+  recentFiles = nextRecentFiles;
+  saveRecentFiles();
+  emitRecentFilesUpdated();
+  updateTrayMenu();
+}
+
+function updateRecentFiles(filePath) {
+  if (!filePath) {
+    return;
+  }
+
+  const nextEntry = {
+    filePath,
+    fileName: path.basename(filePath),
+    targetLabel: getRecentTargetLabel(filePath),
+    openedAt: new Date().toISOString(),
+  };
+
+  recentFiles = [
+    nextEntry,
+    ...recentFiles.filter((file) => file.filePath !== filePath),
+  ].slice(0, 3);
+
+  saveRecentFiles();
+  emitRecentFilesUpdated();
+  updateTrayMenu();
+}
+
+function extractFileFromArgs(argv) {
+  const supportedExtensions = ['.csv', '.xlsx', '.docx', '.txt', '.pptx'];
+
   for (const arg of argv) {
     if (!arg || arg.startsWith('-')) continue;
-    if (path.extname(arg).toLowerCase() !== '.csv') continue;
+
+    const ext = path.extname(arg).toLowerCase();
+    if (!supportedExtensions.includes(ext)) continue;
+
     if (fs.existsSync(arg)) {
       return arg;
     }
@@ -76,19 +201,41 @@ function extractCSVFileFromArgs(argv = []) {
   return null;
 }
 
+function getFileType(filePath) {
+  const ext = path.extname(filePath).toLowerCase();
+  if (ext === '.csv' || ext === '.xlsx') return 'spreadsheet';
+  if (ext === '.docx' || ext === '.txt') return 'document';
+  if (ext === '.pptx') return 'presentation';
+  return null;
+}
+
 function createWindow(showWindow = true) {
-  mainWindow = new BrowserWindow({
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    if (showWindow) {
+      mainWindow.show();
+      mainWindow.focus();
+    }
+    return mainWindow;
+  }
+
+  const windowOptions = {
     width: 500,
     height: 550,
     resizable: false,
+    skipTaskbar: process.platform === 'darwin',
     show: showWindow, // Only show if needed
     webPreferences: {
       nodeIntegration: false,
       contextIsolation: true,
       preload: path.join(__dirname, 'preload.js'),
     },
-    icon: path.join(__dirname, '../public/icon.png'),
-  });
+  };
+
+  if (fs.existsSync(APP_ICON_PATH)) {
+    windowOptions.icon = APP_ICON_PATH;
+  }
+
+  mainWindow = new BrowserWindow(windowOptions);
 
   if (process.env.VITE_DEV_SERVER_URL) {
     mainWindow.loadURL(process.env.VITE_DEV_SERVER_URL);
@@ -97,14 +244,213 @@ function createWindow(showWindow = true) {
     mainWindow.loadFile(path.join(__dirname, '../dist/index.html'));
   }
 
-  // Only show window if explicitly requested
   if (showWindow) {
     mainWindow.show();
   }
 
+  updateTrayMenu();
+
+  mainWindow.on('show', () => {
+    updateTrayMenu();
+  });
+
+  mainWindow.on('hide', () => {
+    updateTrayMenu();
+  });
+
+  mainWindow.on('close', (event) => {
+    if (isQuitting || process.platform !== 'darwin') {
+      return;
+    }
+
+    event.preventDefault();
+    mainWindow.hide();
+  });
+
   mainWindow.on('closed', () => {
     mainWindow = null;
+    updateTrayMenu();
   });
+
+  return mainWindow;
+}
+
+function getTrayImage() {
+  const trayIconPath = path.join(__dirname, 'assets/trayTemplate.svg');
+  let image = nativeImage.createFromPath(trayIconPath);
+
+  if (process.platform === 'darwin' && !image.isEmpty()) {
+    image = image.resize({ width: 18, height: 18 });
+    image.setTemplateImage(true);
+  }
+
+  return image;
+}
+
+function showMainWindow() {
+  const window = createWindow(true);
+
+  if (process.platform === 'darwin' && app.dock) {
+    app.dock.hide();
+  }
+
+  return window;
+}
+
+function emitFileError(message, { showWindow = false } = {}) {
+  if (showWindow) {
+    showMainWindow();
+  }
+
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('file-error', message);
+  }
+}
+
+function formatUserFacingError(error) {
+  const message = error?.message || 'Something went wrong while opening your file.';
+
+  if (message.includes('Not authenticated')) {
+    return 'Please sign in with Google before opening files.';
+  }
+
+  if (message.includes('Unsupported file type')) {
+    return 'This file type is not supported yet. Please use CSV, XLSX, DOCX, TXT, or PPTX.';
+  }
+
+  if (message.includes('conversionUnsupportedConversionPath')) {
+    return 'Google could not convert this file. Make sure the file is valid and not corrupted.';
+  }
+
+  if (message.includes('Conversion of the uploaded content to the requested output type is not supported.')) {
+    return 'Google could not convert this file. Make sure the file is valid and not corrupted.';
+  }
+
+  if (message.includes('EADDRINUSE')) {
+    return 'Google sign-in could not start because port 3000 is already in use. Close the conflicting app and try again.';
+  }
+
+  return message;
+}
+
+function getTrayStatus() {
+  if (isHandlingFile) {
+    return {
+      title: '🌼',
+      detail: 'Opening a file in Google apps',
+    };
+  }
+
+  if (loadToken()) {
+    return {
+      title: '🪨',
+      detail: 'Signed in and ready to open files',
+    };
+  }
+
+  return {
+    title: '💔',
+    detail: 'Sign in with Google to start opening files',
+  };
+}
+
+function openRecentFile(filePath) {
+  if (!filePath) {
+    return;
+  }
+
+  if (!fs.existsSync(filePath)) {
+    removeRecentFile(filePath);
+    emitFileError(`Recent file is no longer available: ${path.basename(filePath)}`, { showWindow: true });
+    return;
+  }
+
+  processFile(filePath, true).catch((err) => {
+    console.error('Error opening recent file:', err);
+    emitFileError(formatUserFacingError(err), { showWindow: shouldShowWindowForError(err) || !mainWindow });
+  });
+}
+
+function updateTrayMenu() {
+  if (!tray) {
+    return;
+  }
+
+  const trayStatus = getTrayStatus();
+  const recentMenuItems = recentFiles.length > 0
+    ? recentFiles.slice(0, 3).map((file) => ({
+        label: `${file.fileName} → ${file.targetLabel}`,
+        toolTip: file.filePath,
+        click: () => openRecentFile(file.filePath),
+      }))
+    : [{
+        label: 'No recent files yet',
+        enabled: false,
+      }];
+
+  tray.setToolTip(`GOpen — ${trayStatus.detail}`);
+
+  if (process.platform === 'darwin' && typeof tray.setTitle === 'function') {
+    tray.setTitle(trayStatus.title);
+  }
+
+  tray.setContextMenu(Menu.buildFromTemplate([
+    {
+      label: 'GOpen',
+      enabled: false,
+    },
+    {
+      label: `Status: ${trayStatus.detail}`,
+      enabled: false,
+    },
+    { type: 'separator' },
+    {
+      label: mainWindow && mainWindow.isVisible() ? 'Hide App Window' : 'Show App Window',
+      click: () => {
+        if (mainWindow && mainWindow.isVisible()) {
+          mainWindow.hide();
+          updateTrayMenu();
+          return;
+        }
+
+        showMainWindow();
+        updateTrayMenu();
+      },
+    },
+    {
+      label: 'Recent Files',
+      submenu: recentMenuItems,
+    },
+    { type: 'separator' },
+    {
+      label: 'Exit App',
+      click: () => {
+        isQuitting = true;
+        app.quit();
+      },
+    },
+  ]));
+}
+
+function createTray() {
+  if (tray) {
+    updateTrayMenu();
+    return tray;
+  }
+
+  tray = new Tray(getTrayImage());
+  updateTrayMenu();
+
+  tray.on('click', (_event, bounds) => {
+    if (process.platform === 'darwin') {
+      tray.popUpContextMenu();
+      return;
+    }
+
+    tray.popUpContextMenu({ x: bounds.x, y: bounds.y });
+  });
+
+  return tray;
 }
 
 function loadCredentials() {
@@ -128,6 +474,10 @@ function loadCredentials() {
 
 function loadToken() {
   try {
+    if (!oauth2Client && !loadCredentials()) {
+      return false;
+    }
+
     if (fs.existsSync(TOKEN_PATH)) {
       const token = JSON.parse(fs.readFileSync(TOKEN_PATH, 'utf8'));
       oauth2Client.setCredentials(token);
@@ -142,6 +492,10 @@ function loadToken() {
 
 function saveToken(token) {
   try {
+    if (!oauth2Client && !loadCredentials()) {
+      return false;
+    }
+
     fs.writeFileSync(TOKEN_PATH, JSON.stringify(token));
     oauth2Client.setCredentials(token);
     drive = google.drive({ version: 'v3', auth: oauth2Client });
@@ -163,20 +517,44 @@ function getAuthUrl() {
   return authUrl;
 }
 
-// Start a local server to receive OAuth callback
 function startOAuthServer() {
-  return new Promise((resolve, reject) => {
-    const PORT = 3000;
-    const server = http.createServer(async (req, res) => {
+  if (oauthServerState?.startupPromise) {
+    return oauthServerState.startupPromise;
+  }
+
+  const PORT = 3000;
+  let server;
+
+  const startupPromise = new Promise((resolve, reject) => {
+    let settled = false;
+    let timeoutId;
+
+    const finish = (callback, value) => {
+      if (settled) {
+        return;
+      }
+
+      settled = true;
+      clearTimeout(timeoutId);
+      callback(value);
+    };
+
+    const cleanup = () => {
+      if (oauthServerState?.server === server) {
+        oauthServerState = null;
+      }
+    };
+
+    server = http.createServer(async (req, res) => {
       if (req.url.startsWith('/oauth2callback')) {
         const url = new URL(req.url, `http://localhost:${PORT}`);
         const code = url.searchParams.get('code');
-        
+
         if (code) {
           try {
             const { tokens } = await oauth2Client.getToken(code);
             saveToken(tokens);
-            
+
             res.writeHead(200, { 'Content-Type': 'text/html' });
             res.end(`
               <html>
@@ -188,24 +566,27 @@ function startOAuthServer() {
                 </body>
               </html>
             `);
-            
-            // Notify the main window
+
             if (mainWindow) {
               mainWindow.webContents.send('auth-success');
             }
-            
-            // Close server after short delay
+
+            updateTrayMenu();
+
             setTimeout(() => server.close(), 1000);
-            resolve(true);
+            finish(resolve, true);
           } catch (err) {
             res.writeHead(500);
             res.end('Error exchanging code for token: ' + err.message);
-            reject(err);
+            finish(reject, err);
+            server.close();
           }
         } else {
           res.writeHead(400);
           res.end('No code received');
-          reject(new Error('No code received'));
+          const error = new Error('No code received');
+          finish(reject, error);
+          server.close();
         }
       } else {
         res.writeHead(404);
@@ -213,75 +594,136 @@ function startOAuthServer() {
       }
     });
 
-    server.listen(PORT, () => {
-      console.log(`OAuth server listening on port ${PORT}`);
+    oauthServerState = {
+      server,
+      startupPromise: null,
+    };
+
+    server.once('error', (error) => {
+      cleanup();
+      finish(reject, error);
     });
 
-    // Timeout after 2 minutes
-    setTimeout(() => {
+    server.once('close', () => {
+      cleanup();
+    });
+
+    server.listen(PORT, () => {
+      console.log(`OAuth server listening on port ${PORT}`);
+      resolve(true);
+    });
+
+    timeoutId = setTimeout(() => {
+      const timeoutError = new Error('OAuth timeout');
+      finish(reject, timeoutError);
       server.close();
-      reject(new Error('OAuth timeout'));
     }, 120000);
   });
+
+  if (oauthServerState) {
+    oauthServerState.startupPromise = startupPromise;
+  }
+
+  return startupPromise;
 }
 
-async function uploadCSVToDrive(filePath) {
+async function uploadToDrive(filePath) {
   if (!drive) {
+    log('error', 'Upload failed - not authenticated', { filePath });
     throw new Error('Google Drive not authenticated');
   }
 
-  const fileName = path.basename(filePath, '.csv');
+  const ext = path.extname(filePath).toLowerCase();
+  const fileName = path.basename(filePath, ext);
   const fileContent = fs.createReadStream(filePath);
 
-  const response = await drive.files.create({
-    requestBody: {
-      name: fileName,
-      mimeType: 'application/vnd.google-apps.spreadsheet',
-    },
-    media: {
-      mimeType: 'text/csv',
-      body: fileContent,
-    },
-    fields: 'id, webViewLink',
-  });
+  let mimeType;
+  let googleMimeType;
 
-  return {
-    id: response.data.id,
-    webViewLink: response.data.webViewLink,
-  };
+  if (ext === '.csv') {
+    mimeType = 'text/csv';
+    googleMimeType = 'application/vnd.google-apps.spreadsheet';
+  } else if (ext === '.xlsx') {
+    mimeType = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+    googleMimeType = 'application/vnd.google-apps.spreadsheet';
+  } else if (ext === '.docx') {
+    mimeType = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+    googleMimeType = 'application/vnd.google-apps.document';
+  } else if (ext === '.txt') {
+    mimeType = 'text/plain';
+    googleMimeType = 'application/vnd.google-apps.document';
+  } else if (ext === '.pptx') {
+    mimeType = 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
+    googleMimeType = 'application/vnd.google-apps.presentation';
+  } else {
+    log('error', 'Upload failed - unsupported file type', { filePath, ext });
+    throw new Error('Unsupported file type');
+  }
+
+  log('info', `Starting Google Drive upload`, { filePath, fileName, mimeType, googleMimeType });
+
+  try {
+    const response = await drive.files.create({
+      requestBody: {
+        name: fileName,
+        mimeType: googleMimeType,
+      },
+      media: {
+        mimeType: mimeType,
+        body: fileContent,
+      },
+      fields: 'id, webViewLink',
+    });
+
+    log('info', `Upload complete`, { filePath, fileName, driveFileId: response.data.id });
+    return {
+      id: response.data.id,
+      webViewLink: response.data.webViewLink,
+    };
+  } catch (err) {
+    log('error', `Upload failed`, { filePath, fileName, error: err.message, code: err.code, status: err.response?.status });
+    throw err;
+  }
 }
 
-async function handleCSVFile(filePath, showWindowOnError = true) {
+async function handleFile(filePath, showWindowOnError = true) {
+  const fileName = path.basename(filePath);
+  log('info', `User attempted to open file: ${fileName}`, { filePath });
+
   try {
     if (!loadToken()) {
-      // Not logged in - show window for user to login
+      log('warn', 'Authentication failed - no token found', { filePath });
       if (showWindowOnError) {
         createWindow(true);
       }
       throw new Error('Not authenticated. Please login with Google first.');
     }
 
-    // Load uploaded files tracking
+    const fileType = getFileType(filePath);
+    if (!fileType) {
+      log('error', 'Unsupported file type', { filePath, fileName });
+      throw new Error('Unsupported file type');
+    }
+
     loadUploadedFiles();
 
-    // Generate file hash to check for duplicates
     const fileHash = getFileHash(filePath);
     if (!fileHash) {
+      log('error', 'Could not read file for hashing', { filePath, fileName });
       throw new Error('Could not read file');
     }
 
-    // Check if this exact file (same path + modification time) was already uploaded
     const existingUpload = uploadedFiles.get(fileHash);
     if (existingUpload) {
-      console.log('File already uploaded, opening existing:', existingUpload.webViewLink);
+      log('info', 'File already uploaded, opening existing', { filePath, fileName, url: existingUpload.webViewLink });
       await shell.openExternal(existingUpload.webViewLink);
+      updateRecentFiles(filePath);
       return { success: true, url: existingUpload.webViewLink, existing: true };
     }
 
-    console.log('Uploading CSV:', filePath);
-    const result = await uploadCSVToDrive(filePath);
-    
-    // Save to uploaded files tracking
+    log('info', 'Uploading file to Google Drive', { filePath, fileName });
+    const result = await uploadToDrive(filePath);
+
     uploadedFiles.set(fileHash, {
       id: result.id,
       webViewLink: result.webViewLink,
@@ -290,15 +732,15 @@ async function handleCSVFile(filePath, showWindowOnError = true) {
       uploadedAt: new Date().toISOString()
     });
     saveUploadedFiles();
-    
-    console.log('Uploaded successfully:', result.webViewLink);
-    
-    // Open in default browser
+
+    log('info', 'File uploaded successfully', { filePath, fileName, url: result.webViewLink });
+
     await shell.openExternal(result.webViewLink);
-    
+    updateRecentFiles(filePath);
+
     return { success: true, url: result.webViewLink };
   } catch (error) {
-    console.error('Error handling CSV:', error);
+    log('error', 'Failed to handle file', { filePath, fileName, error: error.message, stack: error.stack });
     throw error;
   }
 }
@@ -307,28 +749,49 @@ function shouldShowWindowForError(error) {
   return error?.message?.includes('Not authenticated');
 }
 
-async function processCSVFile(filePath, showWindowOnError = true) {
+async function processFile(filePath, showWindowOnError = true) {
   isHandlingFile = true;
+  updateTrayMenu();
 
   try {
-    return await handleCSVFile(filePath, showWindowOnError);
+    return await handleFile(filePath, showWindowOnError);
   } catch (error) {
-    if (showWindowOnError && shouldShowWindowForError(error) && !mainWindow) {
-      createWindow(true);
+    const userFacingMessage = formatUserFacingError(error);
+    log('error', 'processFile error', { filePath, error: error.message, userFacingMessage });
+
+    if (showWindowOnError) {
+      emitFileError(userFacingMessage, { showWindow: shouldShowWindowForError(error) || !mainWindow });
     }
+
     throw error;
   } finally {
     isHandlingFile = false;
+    updateTrayMenu();
   }
 }
 
-// IPC Handlers
-ipcMain.handle('check-auth', () => {
+ipcMain.handle('check-auth', async () => {
   const hasCredentials = loadCredentials();
   const hasToken = hasCredentials && loadToken();
+  
+  let userInfo = null;
+  if (hasToken && drive) {
+    try {
+      const about = await drive.about.get({ fields: 'user(displayName,emailAddress,photoLink)' });
+      userInfo = {
+        name: about.data.user?.displayName,
+        email: about.data.user?.emailAddress,
+        photoUrl: about.data.user?.photoLink || null,
+      };
+    } catch (err) {
+      log('warn', 'Could not load Google account profile', { error: err.message });
+    }
+  }
+  
   return {
     hasCredentials,
     isAuthenticated: hasToken,
+    user: userInfo,
   };
 });
 
@@ -342,17 +805,31 @@ ipcMain.handle('get-auth-url', async () => {
     return { error: 'Failed to generate auth URL' };
   }
 
-  // Start local server to receive callback
-  startOAuthServer().catch(console.error);
+  try {
+    await startOAuthServer();
+  } catch (error) {
+    console.error('Failed to start OAuth server:', error);
+    return { error: formatUserFacingError(error) };
+  }
   
-  // Open browser for authorization
   await shell.openExternal(authUrl);
   
   return { success: true };
 });
 
-ipcMain.handle('upload-csv', (event, filePath) => {
-  return handleCSVFile(filePath);
+ipcMain.handle('upload-file', (event, filePath) => {
+  return handleFile(filePath);
+});
+
+ipcMain.handle('get-recent-files', () => {
+  loadRecentFiles();
+  return recentFiles.slice(0, 3);
+});
+
+ipcMain.handle('quit-app', () => {
+  isQuitting = true;
+  app.quit();
+  return { success: true };
 });
 
 ipcMain.handle('clear-auth', () => {
@@ -361,29 +838,75 @@ ipcMain.handle('clear-auth', () => {
       fs.unlinkSync(TOKEN_PATH);
     }
     drive = null;
+    updateTrayMenu();
     return { success: true };
   } catch (err) {
     return { error: err.message };
   }
 });
 
-// App lifecycle
+function queueFileOpen(filePath) {
+  if (!filePath) {
+    return;
+  }
+
+  lastFileOpenRequestAt = Date.now();
+  log('info', `Queued file open: ${path.basename(filePath)}`, { filePath });
+
+  if (isAppReady) {
+    processFile(filePath, true).catch((err) => {
+      console.error('Error opening file:', err);
+      emitFileError(formatUserFacingError(err), { showWindow: shouldShowWindowForError(err) || !mainWindow });
+    });
+  } else {
+    pendingFile = filePath;
+  }
+}
+
+const gotTheLock = app.requestSingleInstanceLock();
+
+if (!gotTheLock) {
+  app.quit();
+} else {
+  app.on('second-instance', (_event, argv) => {
+    const file = extractFileFromArgs(argv.slice(1));
+    if (file) {
+      queueFileOpen(file);
+      return;
+    }
+
+    showMainWindow();
+  });
+}
+
+app.on('will-finish-launching', () => {
+  configureMacAppAsAccessory();
+});
+
+app.on('before-quit', () => {
+  isQuitting = true;
+});
+
 app.whenReady().then(() => {
   isAppReady = true;
-  // Don't create window on startup - only create when needed
-  // createWindow(false); // Hidden window for IPC
+  loadRecentFiles();
+  createTray();
+  configureMacAppAsAccessory();
 
-  // Handle pending file if any
-  if (pendingFile) {
-    processCSVFile(pendingFile).catch((err) => {
-      console.error('Error with pending file:', err);
+  if (isDev) {
+    log('info', 'Dev mode — main-process logs appear in this terminal', {
+      logPath: LOG_PATH,
+      userData: app.getPath('userData'),
     });
+  }
+
+  if (pendingFile) {
+    queueFileOpen(pendingFile);
     pendingFile = null;
   }
 });
 
 app.on('window-all-closed', () => {
-  // Don't quit on Mac when window is closed
   if (process.platform !== 'darwin') {
     app.quit();
   }
@@ -397,31 +920,20 @@ app.on('activate', () => {
     return;
   }
 
-  // Show window when dock icon is clicked and no window exists
   if (BrowserWindow.getAllWindows().length === 0) {
-    createWindow(true);
+    showMainWindow();
   } else if (mainWindow) {
     mainWindow.show();
   }
 });
 
-// Handle files opened via double-click
-app.on('open-file', async (event, filePath) => {
+app.on('open-file', (event, filePath) => {
   event.preventDefault();
-  lastFileOpenRequestAt = Date.now();
-  
-  if (isAppReady) {
-    processCSVFile(filePath, true).catch((err) => {
-      console.error('Error opening file:', err);
-      // Window already shown if user needs to login
-    });
-  } else {
-    pendingFile = filePath;
-  }
+  queueFileOpen(filePath);
 });
 
-const initialCSVFile = extractCSVFileFromArgs(process.argv.slice(1));
-if (initialCSVFile) {
-  pendingFile = initialCSVFile;
+const initialFile = extractFileFromArgs(process.argv.slice(1));
+if (initialFile) {
+  pendingFile = initialFile;
   lastFileOpenRequestAt = Date.now();
 }

@@ -15,3 +15,5 @@ release
 *.dmg
 *.app
 credentials.json
+build/
+icon-gen-*/

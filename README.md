@@ -1,6 +1,17 @@
 # GOpen
 
-A simple Mac app that lets you double-click supported local files and open them directly in the right Google app. No more manual importing.
+A simple app that lets you double-click supported local files and open them directly in the right Google app. No more manual importing.
+
+## Download & Install
+
+Get the latest installer from [GitHub Releases](https://github.com/abhinav0git/GOpen/releases):
+
+- **macOS (Apple Silicon):** open `GOpen-<version>-arm64.dmg` and drag **GOpen** into Applications.
+- **Windows:** run the `GOpen Setup <version>.exe` installer (or use the portable `.zip`).
+
+> The app is not code-signed yet, so your OS shows a warning the first time:
+> - **macOS:** right-click the app → **Open** (or System Settings → Privacy & Security → **Open Anyway**).
+> - **Windows:** click **More info → Run anyway** on the SmartScreen prompt.
 
 ## Currently Supported
 
@@ -66,7 +77,7 @@ npm run electron:build
 1. Open the app
 2. Click **Sign in with Google**
 3. Approve access in your browser
-4. Double-click a supported file on your Mac:
+4. Double-click a supported file on your computer:
    - CSV or XLSX → Google Sheets
    - DOCX or TXT → Google Docs
    - PPTX → Google Slides
@@ -88,7 +99,7 @@ npm run electron:build
 ## Privacy
 
 - OAuth credentials are bundled with the app
-- Auth tokens are stored locally on the user’s Mac
+- Auth tokens are stored locally on the user’s computer
 - The app only accesses files it creates or uploads with its granted scope
 - No data is sent to third-party servers outside Google APIs used for conversion and storage
 
@@ -124,6 +135,16 @@ Associate the file type with this app:
 ### Login fails
 
 Make sure `credentials.json` is in the app directory and includes the correct redirect URI: `http://localhost:3000/oauth2callback`
+
+## Releasing (For Maintainers)
+
+Releases are built automatically by GitHub Actions when you push a version tag:
+
+1. Bump the version and create the tag: `npm version patch` (or `minor` / `major`).
+2. Push the tag: `git push origin --tags`.
+3. GitHub Actions builds the macOS `.dmg` + `.zip` and the Windows `.exe` + `.zip`, then attaches them to a new [Release](https://github.com/abhinav0git/GOpen/releases).
+
+> **Required secret:** the workflow injects `credentials.json` from a repository secret named `GOOGLE_CREDENTIALS_JSON`. Add it under **Settings → Secrets and variables → Actions** before releasing, otherwise the built app will not be able to sign in.
 
 ## License
 

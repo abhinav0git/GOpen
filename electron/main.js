@@ -276,7 +276,9 @@ function createWindow(showWindow = true) {
 }
 
 function getTrayImage() {
-  const trayIconPath = path.join(__dirname, 'assets/trayTemplate.svg');
+  const trayIconPath = process.platform === 'darwin'
+    ? path.join(__dirname, 'assets/trayTemplate.svg')
+    : path.join(__dirname, 'assets/tray-icon.png');
   let image = nativeImage.createFromPath(trayIconPath);
 
   if (process.platform === 'darwin' && !image.isEmpty()) {
@@ -861,6 +863,10 @@ function queueFileOpen(filePath) {
   } else {
     pendingFile = filePath;
   }
+}
+
+if (process.platform === 'win32') {
+  app.setAppUserModelId('com.gopen.app');
 }
 
 const gotTheLock = app.requestSingleInstanceLock();

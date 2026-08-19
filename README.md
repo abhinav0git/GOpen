@@ -1,6 +1,6 @@
 # GOpen
 
-A simple Mac app that lets you double-click supported local files and open them directly in the right Google app. No more manual importing.
+A simple electron app that lets you double-click supported local files and open them directly in the right Google app. No more manual importing.
 
 ## Currently Supported
 

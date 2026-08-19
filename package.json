@@ -45,6 +45,33 @@
     "appId": "com.gopen.app",
     "productName": "GOpen",
     "icon": "build/icon.icns",
+    "fileAssociations": [
+      {
+        "ext": "csv",
+        "mimeType": "text/csv",
+        "role": "Editor"
+      },
+      {
+        "ext": "xlsx",
+        "mimeType": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "role": "Editor"
+      },
+      {
+        "ext": "docx",
+        "mimeType": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "role": "Editor"
+      },
+      {
+        "ext": "txt",
+        "mimeType": "text/plain",
+        "role": "Editor"
+      },
+      {
+        "ext": "pptx",
+        "mimeType": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        "role": "Editor"
+      }
+    ],
     "mac": {
       "icon": "build/icon.icns",
       "category": "public.app-category.productivity",
@@ -54,34 +81,20 @@
       "target": [
         "dmg",
         "zip"
-      ],
-      "fileAssociations": [
-        {
-          "ext": "csv",
-          "mimeType": "text/csv",
-          "role": "Editor"
-        },
-        {
-          "ext": "xlsx",
-          "mimeType": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-          "role": "Editor"
-        },
-        {
-          "ext": "docx",
-          "mimeType": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-          "role": "Editor"
-        },
-        {
-          "ext": "txt",
-          "mimeType": "text/plain",
-          "role": "Editor"
-        },
-        {
-          "ext": "pptx",
-          "mimeType": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-          "role": "Editor"
-        }
       ]
+    },
+    "win": {
+      "icon": "build/icon.ico",
+      "target": [
+        "nsis",
+        "zip"
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true
     },
     "dmg": {
       "title": "GOpen",
@@ -101,12 +114,6 @@
     "files": [
       "dist/**/*",
       "electron/**/*"
-    ],
-    "extraResources": [
-      {
-        "from": "credentials.json",
-        "to": "credentials.json"
-      }
     ],
     "directories": {
       "buildResources": "build",

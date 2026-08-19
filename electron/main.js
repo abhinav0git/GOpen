@@ -8,6 +8,8 @@ const { OAuth2Client } = require('google-auth-library');
 
 let oauth2Client = null;
 let drive = null;
+let usePkce = false;
+let pkceCodeVerifier = null;
 
 const isDev = Boolean(process.env.VITE_DEV_SERVER_URL);
 
@@ -15,11 +17,7 @@ if (isDev) {
   app.setPath('userData', path.join(app.getPath('appData'), 'gopen-dev'));
 }
 
-const RESOURCES_PATH = isDev 
-  ? path.join(__dirname, '..') 
-  : process.resourcesPath;
 const APP_ICON_PATH = path.join(__dirname, '..', 'public', 'icon.svg');
-const CREDENTIALS_PATH = path.join(RESOURCES_PATH, 'credentials.json');
 const TOKEN_PATH = path.join(app.getPath('userData'), 'token.json');
 const UPLOADED_FILES_PATH = path.join(app.getPath('userData'), 'uploaded-files.json');
 const RECENT_FILES_PATH = path.join(app.getPath('userData'), 'recent-files.json');
@@ -276,7 +274,9 @@ function createWindow(showWindow = true) {
 }
 
 function getTrayImage() {
-  const trayIconPath = path.join(__dirname, 'assets/trayTemplate.svg');
+  const trayIconPath = process.platform === 'darwin'
+    ? path.join(__dirname, 'assets/trayTemplate.svg')
+    : path.join(__dirname, 'assets/tray-icon.png');
   let image = nativeImage.createFromPath(trayIconPath);
 
   if (process.platform === 'darwin' && !image.isEmpty()) {
@@ -453,19 +453,45 @@ function createTray() {
   return tray;
 }
 
+function getCredentialsPaths() {
+  if (isDev) {
+    return [path.join(__dirname, '..', 'credentials.json')];
+  }
+  return [
+    path.join(app.getPath('userData'), 'credentials.json'),
+    path.join(process.resourcesPath, 'credentials.json'),
+  ];
+}
+
 function loadCredentials() {
   try {
-    if (fs.existsSync(CREDENTIALS_PATH)) {
-      const credentials = JSON.parse(fs.readFileSync(CREDENTIALS_PATH, 'utf8'));
+    const credentialsPath = getCredentialsPaths().find((p) => fs.existsSync(p));
+    if (!credentialsPath) {
+      return false;
+    }
+
+    const credentials = JSON.parse(fs.readFileSync(credentialsPath, 'utf8'));
+
+    if (credentials.installed) {
+      // Desktop app client: PKCE + loopback, no client secret.
+      oauth2Client = new OAuth2Client({
+        clientId: credentials.installed.client_id,
+        redirectUri: credentials.installed.redirect_uris?.[0] || 'http://localhost',
+      });
+      usePkce = true;
+    } else if (credentials.web) {
       oauth2Client = new OAuth2Client(
         credentials.web.client_id,
         credentials.web.client_secret,
-        credentials.web.redirect_uris[0]
+        credentials.web.redirect_uris?.[0]
       );
-      return true;
+      usePkce = false;
     } else {
-      console.error('credentials.json not found at:', CREDENTIALS_PATH);
+      console.error('Unrecognized credentials format in:', credentialsPath);
+      return false;
     }
+
+    return true;
   } catch (err) {
     console.error('Error loading credentials:', err);
   }
@@ -506,15 +532,23 @@ function saveToken(token) {
   }
 }
 
-function getAuthUrl() {
+async function getAuthUrl() {
   if (!oauth2Client) return null;
   
-  const authUrl = oauth2Client.generateAuthUrl({
+  const options = {
     access_type: 'offline',
     scope: ['https://www.googleapis.com/auth/drive.file'],
     prompt: 'consent',
-  });
-  return authUrl;
+  };
+
+  if (usePkce) {
+    const { codeVerifier, codeChallenge } = await oauth2Client.generateCodeVerifierAsync();
+    pkceCodeVerifier = codeVerifier;
+    options.code_challenge = codeChallenge;
+    options.code_challenge_method = 'S256';
+  }
+
+  return oauth2Client.generateAuthUrl(options);
 }
 
 function startOAuthServer() {
@@ -552,7 +586,11 @@ function startOAuthServer() {
 
         if (code) {
           try {
-            const { tokens } = await oauth2Client.getToken(code);
+            const tokenOptions = { code };
+            if (usePkce) {
+              tokenOptions.codeVerifier = pkceCodeVerifier;
+            }
+            const { tokens } = await oauth2Client.getToken(tokenOptions);
             saveToken(tokens);
 
             res.writeHead(200, { 'Content-Type': 'text/html' });
@@ -792,15 +830,16 @@ ipcMain.handle('check-auth', async () => {
     hasCredentials,
     isAuthenticated: hasToken,
     user: userInfo,
+    credentialsPath: path.join(app.getPath('userData'), 'credentials.json'),
   };
 });
 
 ipcMain.handle('get-auth-url', async () => {
   if (!loadCredentials()) {
-    return { error: 'Google credentials not configured. Please contact the developer.' };
+    return { error: 'Google credentials not configured. Add a credentials.json file, then try again.' };
   }
   
-  const authUrl = getAuthUrl();
+  const authUrl = await getAuthUrl();
   if (!authUrl) {
     return { error: 'Failed to generate auth URL' };
   }
@@ -832,6 +871,11 @@ ipcMain.handle('quit-app', () => {
   return { success: true };
 });
 
+ipcMain.handle('open-credentials-folder', async () => {
+  const result = await shell.openPath(app.getPath('userData'));
+  return { success: !result, error: result || null };
+});
+
 ipcMain.handle('clear-auth', () => {
   try {
     if (fs.existsSync(TOKEN_PATH)) {
@@ -861,6 +905,10 @@ function queueFileOpen(filePath) {
   } else {
     pendingFile = filePath;
   }
+}
+
+if (process.platform === 'win32') {
+  app.setAppUserModelId('com.gopen.app');
 }
 
 const gotTheLock = app.requestSingleInstanceLock();

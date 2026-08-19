@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import ConnectGoogleDrive from './components/ConnectGoogleDrive';
 import FileTypeIcon from './components/FileTypeIcon';
 import UserAvatar from './components/UserAvatar';
+import SetupCredentials from './components/SetupCredentials';
 
 function App() {
   const [authStatus, setAuthStatus] = useState({
@@ -13,6 +14,7 @@ function App() {
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
+  const [authChecked, setAuthChecked] = useState(false);
 
   useEffect(() => {
     checkAuth();
@@ -50,6 +52,8 @@ function App() {
       }
     } catch (err) {
       console.error('Error checking auth:', err);
+    } finally {
+      setAuthChecked(true);
     }
   };
 
@@ -84,7 +88,7 @@ function App() {
   const handleClearAuth = async () => {
     try {
       await window.electronAPI?.clearAuth();
-      setAuthStatus({ hasCredentials: false, isAuthenticated: false, user: null });
+      await checkAuth();
       setSuccess('Signed out.');
     } catch (err) {
       showError(err.message);
@@ -116,11 +120,23 @@ function App() {
     }
   };
 
+  const handleOpenCredentialsFolder = async () => {
+    try {
+      const result = await window.electronAPI?.openCredentialsFolder?.();
+      if (result?.error) {
+        showError(result.error);
+      }
+    } catch (err) {
+      showError(err.message);
+    }
+  };
+
   const showError = (msg) => {
     setError(msg);
     setTimeout(() => setError(''), 5000);
   };
 
+  const hasCredentials = authStatus.hasCredentials;
   const isAuthenticated = authStatus.isAuthenticated;
 
   return (
@@ -162,8 +178,16 @@ function App() {
             </div>
           )}
 
-          {!isAuthenticated && (
+          {!isAuthenticated && authChecked && hasCredentials && (
             <ConnectGoogleDrive isLoading={isLoading} onSignIn={handleAuth} />
+          )}
+
+          {!isAuthenticated && authChecked && !hasCredentials && (
+            <SetupCredentials
+              credentialsPath={authStatus.credentialsPath}
+              onCheckAgain={checkAuth}
+              onOpenFolder={handleOpenCredentialsFolder}
+            />
           )}
 
           {isAuthenticated && (

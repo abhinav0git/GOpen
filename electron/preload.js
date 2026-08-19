@@ -7,6 +7,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   getRecentFiles: () => ipcRenderer.invoke('get-recent-files'),
   clearAuth: () => ipcRenderer.invoke('clear-auth'),
   quitApp: () => ipcRenderer.invoke('quit-app'),
+  openCredentialsFolder: () => ipcRenderer.invoke('open-credentials-folder'),
   onFileError: (callback) => {
     const listener = (event, message) => callback(message);
     ipcRenderer.on('file-error', listener);

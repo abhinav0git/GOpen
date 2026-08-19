@@ -13,6 +13,19 @@ Get the latest installer from [GitHub Releases](https://github.com/abhinav0git/G
 > - **macOS:** right-click the app → **Open** (or System Settings → Privacy & Security → **Open Anyway**).
 > - **Windows:** click **More info → Run anyway** on the SmartScreen prompt.
 
+## First-time setup (bring your own credentials)
+
+GOpen is open source and does **not** ship with Google credentials. On first launch it asks you to add your own, one time:
+
+1. Go to the [Google Cloud Console](https://console.cloud.google.com/) and create a project.
+2. Enable the **Google Drive API**.
+3. Create an **OAuth client ID** of type **Desktop app**.
+4. Download the JSON and save it as `credentials.json` in the app's data folder:
+   - **macOS:** `~/Library/Application Support/gopen/credentials.json`
+   - **Windows:** `%APPDATA%\gopen\credentials.json`
+
+The app has an **Open credentials folder** button that takes you straight there.
+
 ## Currently Supported
 
 - **CSV** and **XLSX** → Google Sheets
@@ -48,16 +61,15 @@ Get the latest installer from [GitHub Releases](https://github.com/abhinav0git/G
    - App name: **GOpen**
    - Add your email as a test user
 4. Create OAuth client:
-   - Application type: **Web application**
+   - Application type: **Desktop app**
    - Name: **GOpen**
-   - Authorized redirect URIs: `http://localhost:3000/oauth2callback`
    - Click **Create**
 
 ### Step 4: Add Credentials to App
 
 1. Download the JSON file
 2. Rename it to `credentials.json`
-3. Place it in the app root directory next to `package.json`
+3. For development, place it in the project root (next to `package.json`). For a packaged app, place it in the app data folder (see **First-time setup** above).
 
 ### Step 5: Run the App
 
@@ -92,13 +104,13 @@ npm run electron:build
 
 ## File Locations
 
-- **Credentials**: Bundled in app as `credentials.json`
-- **Auth Token**: `~/Library/Application Support/GOpen/token.json`
-- **Upload Cache**: `~/Library/Application Support/GOpen/uploaded-files.json`
+- **Credentials**: `~/Library/Application Support/gopen/credentials.json` (macOS) / `%APPDATA%\gopen\credentials.json` (Windows)
+- **Auth Token**: `~/Library/Application Support/gopen/token.json`
+- **Upload Cache**: `~/Library/Application Support/gopen/uploaded-files.json`
 
 ## Privacy
 
-- OAuth credentials are bundled with the app
+- You provide your own Google OAuth credentials; the app does not ship with any
 - Auth tokens are stored locally on the user’s computer
 - The app only accesses files it creates or uploads with its granted scope
 - No data is sent to third-party servers outside Google APIs used for conversion and storage
@@ -134,7 +146,7 @@ Associate the file type with this app:
 
 ### Login fails
 
-Make sure `credentials.json` is in the app directory and includes the correct redirect URI: `http://localhost:3000/oauth2callback`
+Make sure `credentials.json` is present in the app data folder and that you created an OAuth client of type **Desktop app** (not "Web application").
 
 ## Releasing (For Maintainers)
 
@@ -144,7 +156,7 @@ Releases are built automatically by GitHub Actions when you push a version tag:
 2. Push the tag: `git push origin --tags`.
 3. GitHub Actions builds the macOS `.dmg` + `.zip` and the Windows `.exe` + `.zip`, then attaches them to a new [Release](https://github.com/abhinav0git/GOpen/releases).
 
-> **Required secret:** the workflow injects `credentials.json` from a repository secret named `GOOGLE_CREDENTIALS_JSON`. Add it under **Settings → Secrets and variables → Actions** before releasing, otherwise the built app will not be able to sign in.
+> Releases ship **without** Google credentials — each user adds their own (see **First-time setup**).
 
 ## License
 

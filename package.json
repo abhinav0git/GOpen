@@ -115,12 +115,6 @@
       "dist/**/*",
       "electron/**/*"
     ],
-    "extraResources": [
-      {
-        "from": "credentials.json",
-        "to": "credentials.json"
-      }
-    ],
     "directories": {
       "buildResources": "build",
       "output": "release"

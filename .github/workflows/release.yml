@@ -31,19 +31,6 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Write Google OAuth credentials
-        shell: bash
-        env:
-          GOOGLE_CREDENTIALS_JSON: ${{ secrets.GOOGLE_CREDENTIALS_JSON }}
-        run: |
-          if [ -n "$GOOGLE_CREDENTIALS_JSON" ]; then
-            printf '%s' "$GOOGLE_CREDENTIALS_JSON" > credentials.json
-            echo "credentials.json written from secret"
-          else
-            echo '{"warning":"GOOGLE_CREDENTIALS_JSON secret not set"}' > credentials.json
-            echo "::warning::GOOGLE_CREDENTIALS_JSON is empty — wrote a placeholder. The app will NOT authenticate. Set this secret before publishing a real release."
-          fi
-
       - name: Build renderer (Vite)
         run: npm run build
 

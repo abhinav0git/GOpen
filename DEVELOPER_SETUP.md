@@ -74,7 +74,7 @@ If you change what the app stores or sends, update `docs/privacy.html` too.
 
 The folder is `~/Library/Application Support/gopen` on macOS and `%APPDATA%\gopen` on Windows.
 
-- `credentials.json`: the user's Google credentials
+- `credentials.json`: optional, your own Google credentials
 - `token.json`: the Google sign-in, encrypted when the system supports it
 - `uploaded-files.json` and `recent-files.json`: file history
 - `app.log`: activity and errors
@@ -88,7 +88,13 @@ The folder is `~/Library/Application Support/gopen` on macOS and `%APPDATA%\gope
 5. GitHub Actions tests the app, builds the installers and creates a draft release with the changelog text.
 6. Download and try the installers, then publish the draft.
 
-To test the installers without a release, run the **Release** workflow by hand from the Actions tab. Builds never include `credentials.json`.
+To test the installers without a release, run the **Release** workflow by hand from the Actions tab.
+
+### Google credentials in releases
+
+Release builds include the project's own Google client, so users only have to sign in. It comes from the `GOOGLE_DESKTOP_CREDENTIALS` secret in the repository settings, which holds the JSON of a client of type **Desktop app**. The build stops if the client has another type, because the secret of a Web client must never be shipped. A release tag without this secret also fails.
+
+Builds you make yourself do not include credentials. The app then shows a setup screen that asks for your own `credentials.json`. A file in the app's data folder is always used before the included one.
 
 ## Ideas for Later
 

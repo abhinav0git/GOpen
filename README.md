@@ -32,16 +32,9 @@ GOpen isn't registered with Apple or Microsoft yet, so your computer shows a war
 1. Run the installer.
 2. If SmartScreen appears, click **More info**, then **Run anyway**.
 
-## Set up Google access
+## Sign in
 
-GOpen currently needs your own Google credentials. You only do this once, and it's free.
-
-1. In the [Google Cloud Console](https://console.cloud.google.com/), create a project.
-2. Go to **APIs & Services → Library** and enable the **Google Drive API**.
-3. Go to **Google Auth Platform**, complete the setup, choose **External**, and add your own email as a test user.
-4. Under **Clients**, create a client of type **Desktop app** and download its JSON file.
-5. In GOpen, click **Open credentials folder**. Put the file there and rename it to `credentials.json`.
-6. Click **I've added it — check again**, then **Sign in with Google**.
+Open GOpen, click **Sign in with Google** and allow access in your browser. GOpen can only see the files it uploads or that you open with it, not the rest of your Google Drive.
 
 ## Open a file
 
@@ -65,8 +58,7 @@ Double-clicking uses GOpen only after you make it the default app for that file 
 ## Problems
 
 - **The file opens in another app.** See [Make double-click work](#make-double-click-work).
-- **Sign-in fails.** Check that `credentials.json` is in the credentials folder and that its type is **Desktop app**.
-- **You have to sign in again every 7 days.** Google does this while your Google Cloud project is in testing mode.
+- **Sign-in doesn't finish.** Click **Sign in with Google** again and complete it in your browser within 5 minutes.
 - **Something else.** [Open an issue](https://github.com/abhinav0git/GOpen/issues) and say which version and computer you use. Issues are public, so leave out private information.
 
 ## Contribute

@@ -9,7 +9,8 @@ The first public release.
 ### Added
 
 - Installers for Macs with Apple silicon, Macs with Intel processors, and Windows.
-- A setup screen for adding your own Google credentials.
+- Sign in with Google right after installing, with no setup.
+- A setup screen for people who build GOpen themselves and use their own Google credentials.
 - A website with a [privacy policy](https://abhinav0git.github.io/GOpen/privacy.html).
 
 ### Changed
@@ -30,7 +31,7 @@ The first public release.
 - Your saved Google sign-in is now encrypted when your system supports it.
 - GOpen now checks that each sign-in response belongs to the sign-in you started.
 - Other devices on your network can no longer reach the temporary sign-in page.
-- Google credentials are no longer included in the app.
+- Replaced the Google credentials used in earlier test versions.
 
 ## 1.0.0 - 2026-08-19
 

@@ -131,7 +131,16 @@
       "buildResources": "build",
       "output": "release"
     },
-    "afterPack": "scripts/after-pack.js"
+    "afterPack": "scripts/after-pack.js",
+    "extraResources": [
+      {
+        "from": "release-credentials",
+        "to": ".",
+        "filter": [
+          "credentials.json"
+        ]
+      }
+    ]
   },
   "homepage": "https://abhinav0git.github.io/GOpen/",
   "repository": {

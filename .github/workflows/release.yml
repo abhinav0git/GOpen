@@ -35,10 +35,21 @@ jobs:
 
       - run: npm run build
 
+      # Desktop app credentials are included in the installers. Google does not treat them as confidential.
+      - name: Add Google credentials
+        shell: bash
+        env:
+          GOOGLE_DESKTOP_CREDENTIALS: ${{ secrets.GOOGLE_DESKTOP_CREDENTIALS }}
+        run: |
+          if [ -z "$GOOGLE_DESKTOP_CREDENTIALS" ]; then exit 0; fi
+          mkdir -p release-credentials
+          printf '%s' "$GOOGLE_DESKTOP_CREDENTIALS" > release-credentials/credentials.json
+
       - name: Build installers
         run: npx electron-builder --publish never
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
+          REQUIRE_GOOGLE_CREDENTIALS: ${{ github.ref_type == 'tag' }}
 
       - uses: actions/upload-artifact@v4
         with:

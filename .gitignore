@@ -19,3 +19,4 @@ build/*
 !build/icon.icns
 !build/icon.ico
 icon-gen-*/
+release-credentials/

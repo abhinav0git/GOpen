@@ -39,13 +39,16 @@ h1 + .note { margin: -8px 0 28px; }
 
 
 .downloads { margin: 0 0 16px; padding: 0; border-top: 1px solid var(--line); list-style: none; }
-.downloads li { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 0; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.downloads li { display: flex; align-items: center; gap: 12px; margin: 0; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.downloads svg { flex-shrink: 0; width: 20px; height: 20px; fill: currentColor; }
+.downloads span { flex: 1; }
 .downloads a { flex-shrink: 0; padding: 6px 14px; border-radius: 8px; background: var(--ink); color: #fff; font-size: 15px; font-weight: 500; text-decoration: none; }
 .downloads a:hover { background: #3a3a37; }
 
-.formats { margin: 0; border-top: 1px solid var(--line); }
-.formats div { display: flex; justify-content: space-between; gap: 16px; padding: 12px 0; border-bottom: 1px solid var(--line); }
-.formats dd { margin: 0; color: var(--muted); }
+.formats { margin: 0; padding: 0; list-style: none; }
+.formats li { display: flex; align-items: center; gap: 16px; margin: 0 0 12px; }
+.formats .types { display: flex; flex-shrink: 0; gap: 6px; width: 130px; }
+.formats code { padding: 3px 8px; border: 1px solid var(--line); border-radius: 6px; font-size: 14px; }
 
 code { font: 0.88em ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; overflow-wrap: anywhere; }
 footer { padding: 24px 0 40px; border-top: 1px solid var(--line); color: var(--muted); font-size: 14px; }

@@ -70,22 +70,33 @@ The tests cover the sign-in flow and token storage. They use a fake Google serve
 
 If you change what the app stores or sends, update `docs/privacy.html` too.
 
-## Supported File Types
+## Where the App Keeps Data
 
-- **CSV** and **XLSX** → Google Sheets
-- **DOCX** and **TXT** → Google Docs
-- **PPTX** → Google Slides
+The folder is `~/Library/Application Support/gopen` on macOS and `%APPDATA%\gopen` on Windows.
 
----
+- `credentials.json`: optional, your own Google credentials
+- `token.json`: the Google sign-in, encrypted when the system supports it
+- `uploaded-files.json` and `recent-files.json`: file history
+- `app.log`: activity and errors
 
-## For Users
+## Release a New Version
 
-After adding their own `credentials.json`, users just:
+1. Add a section for the new version at the top of `CHANGELOG.md`, with the release date.
+2. Update the version number: `npm version <version> --no-git-tag-version`.
+3. Merge both changes into `dev`.
+4. Tag that commit and push the tag: `git tag v<version> && git push origin v<version>`.
+5. GitHub Actions tests the app, builds the installers and creates a draft release with the changelog text.
+6. Download and try the installers, then publish the draft.
 
-1. Open the app
-2. Click **Sign in with Google**
-3. Right-click a supported file, choose **Open With**, then **GOpen**
+To test the installers without a release, run the **Release** workflow by hand from the Actions tab.
 
-Double-click works too, once GOpen is the default app for that file type. See **Make double-click work** in the README.
+### Google credentials in releases
 
-Builds do not include `credentials.json`. Each user adds their own once, as described in **First-time setup** in the README.
+Release builds include the project's own Google client, so users only have to sign in. It comes from the `GOOGLE_DESKTOP_CREDENTIALS` secret in the repository settings, which holds the JSON of a client of type **Desktop app**. The build stops if the client has another type, because the secret of a Web client must never be shipped. A release tag without this secret also fails.
+
+Builds you make yourself do not include credentials. The app then shows a setup screen that asks for your own `credentials.json`. A file in the app's data folder is always used before the included one.
+
+## Ideas for Later
+
+- Send other file types to Google Drive
+- Send photos and videos to Google Photos

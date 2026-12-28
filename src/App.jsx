@@ -25,6 +25,7 @@ function App() {
     }
 
     const removeFileErrorListener = window.electronAPI.onFileError((message) => {
+      setSuccess('');
       showError(message);
     });
 
@@ -87,9 +88,17 @@ function App() {
 
   const handleClearAuth = async () => {
     try {
-      await window.electronAPI?.clearAuth();
+      const result = await window.electronAPI?.clearAuth();
       await checkAuth();
-      setSuccess('Signed out.');
+      if (result?.error) {
+        showError(result.error);
+        return;
+      }
+      setSuccess(
+        result?.revoked
+          ? 'Signed out.'
+          : 'Signed out here. To remove access fully, visit myaccount.google.com/connections.'
+      );
     } catch (err) {
       showError(err.message);
     }

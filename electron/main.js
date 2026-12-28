@@ -1,15 +1,16 @@
-const { app, BrowserWindow, ipcMain, Menu, Tray, nativeImage, shell } = require('electron');
+const { app, BrowserWindow, ipcMain, Menu, Tray, nativeImage, safeStorage, shell } = require('electron');
 const path = require('path');
 const fs = require('fs');
-const http = require('http');
 const crypto = require('crypto');
 const { google } = require('googleapis');
-const { OAuth2Client } = require('google-auth-library');
+const { parseCredentials, createClient, startSignIn } = require('./oauth');
+const { createTokenStore } = require('./token-store');
 
 let oauth2Client = null;
 let drive = null;
-let usePkce = false;
-let pkceCodeVerifier = null;
+let credentials = null;
+let storedToken; // undefined: not read yet, null: signed out
+let activeSignIn = null;
 
 const isDev = Boolean(process.env.VITE_DEV_SERVER_URL);
 
@@ -19,6 +20,7 @@ if (isDev) {
 
 const APP_ICON_PATH = path.join(__dirname, '..', 'public', 'icon.svg');
 const TOKEN_PATH = path.join(app.getPath('userData'), 'token.json');
+const tokenStore = createTokenStore({ filePath: TOKEN_PATH, safeStorage });
 const UPLOADED_FILES_PATH = path.join(app.getPath('userData'), 'uploaded-files.json');
 const RECENT_FILES_PATH = path.join(app.getPath('userData'), 'recent-files.json');
 const LOG_PATH = path.join(app.getPath('userData'), 'app.log');
@@ -33,7 +35,6 @@ let isAppReady = false;
 let pendingFile = null;
 let isHandlingFile = false;
 let lastFileOpenRequestAt = 0;
-let oauthServerState = null;
 let suppressInitialWindowUntil = 0;
 
 function log(level, message, data = null) {
@@ -327,7 +328,7 @@ function formatUserFacingError(error) {
   }
 
   if (message.includes('EADDRINUSE')) {
-    return 'Google sign-in could not start because port 3000 is already in use. Close the conflicting app and try again.';
+    return 'Google sign-in could not start because the port it needs is already in use. Close the conflicting app and try again.';
   }
 
   return message;
@@ -470,199 +471,102 @@ function loadCredentials() {
       return false;
     }
 
-    const credentials = JSON.parse(fs.readFileSync(credentialsPath, 'utf8'));
-
-    if (credentials.installed) {
-      // Desktop app client: PKCE + loopback, no client secret.
-      oauth2Client = new OAuth2Client({
-        clientId: credentials.installed.client_id,
-        redirectUri: credentials.installed.redirect_uris?.[0] || 'http://localhost',
-      });
-      usePkce = true;
-    } else if (credentials.web) {
-      oauth2Client = new OAuth2Client(
-        credentials.web.client_id,
-        credentials.web.client_secret,
-        credentials.web.redirect_uris?.[0]
-      );
-      usePkce = false;
-    } else {
-      console.error('Unrecognized credentials format in:', credentialsPath);
-      return false;
-    }
-
+    credentials = parseCredentials(JSON.parse(fs.readFileSync(credentialsPath, 'utf8')));
+    oauth2Client = createClient(credentials);
+    drive = null;
     return true;
   } catch (err) {
-    console.error('Error loading credentials:', err);
+    console.error('Error loading credentials:', err.message);
   }
   return false;
+}
+
+function useToken(token) {
+  storedToken = token;
+  oauth2Client.setCredentials(token);
+  drive = google.drive({ version: 'v3', auth: oauth2Client });
 }
 
 function loadToken() {
-  try {
-    if (!oauth2Client && !loadCredentials()) {
-      return false;
-    }
-
-    if (fs.existsSync(TOKEN_PATH)) {
-      const token = JSON.parse(fs.readFileSync(TOKEN_PATH, 'utf8'));
-      oauth2Client.setCredentials(token);
-      drive = google.drive({ version: 'v3', auth: oauth2Client });
-      return true;
-    }
-  } catch (err) {
-    console.error('Error loading token:', err);
-  }
-  return false;
-}
-
-function saveToken(token) {
-  try {
-    if (!oauth2Client && !loadCredentials()) {
-      return false;
-    }
-
-    fs.writeFileSync(TOKEN_PATH, JSON.stringify(token));
-    oauth2Client.setCredentials(token);
-    drive = google.drive({ version: 'v3', auth: oauth2Client });
-    return true;
-  } catch (err) {
-    console.error('Error saving token:', err);
+  if (!oauth2Client && !loadCredentials()) {
     return false;
   }
+
+  if (storedToken === undefined) {
+    try {
+      storedToken = tokenStore.load();
+    } catch (err) {
+      log('error', 'Could not read the saved sign-in', { error: err.message });
+      storedToken = null;
+    }
+  }
+
+  if (!storedToken) {
+    return false;
+  }
+
+  if (!drive) {
+    useToken(storedToken);
+  }
+  return true;
 }
 
-async function getAuthUrl() {
-  if (!oauth2Client) return null;
-  
-  const options = {
-    access_type: 'offline',
-    scope: ['https://www.googleapis.com/auth/drive.file'],
-    prompt: 'consent',
-  };
-
-  if (usePkce) {
-    const { codeVerifier, codeChallenge } = await oauth2Client.generateCodeVerifierAsync();
-    pkceCodeVerifier = codeVerifier;
-    options.code_challenge = codeChallenge;
-    options.code_challenge_method = 'S256';
-  }
-
-  return oauth2Client.generateAuthUrl(options);
+function forgetToken() {
+  storedToken = null;
+  drive = null;
+  oauth2Client?.setCredentials({});
+  tokenStore.clear();
+  updateTrayMenu();
 }
 
-function startOAuthServer() {
-  if (oauthServerState?.startupPromise) {
-    return oauthServerState.startupPromise;
+// Google rejects the saved token once access is revoked, expired, or the OAuth client changed.
+function isSignInRejected(error) {
+  const code = error?.response?.data?.error;
+  return code === 'invalid_grant' || code === 'unauthorized_client';
+}
+
+async function revokeToken(token) {
+  const value = token?.refresh_token || token?.access_token;
+  if (!value || (!oauth2Client && !loadCredentials())) {
+    return false;
   }
 
-  const PORT = 3000;
-  let server;
-
-  const startupPromise = new Promise((resolve, reject) => {
-    let settled = false;
-    let timeoutId;
-
-    const finish = (callback, value) => {
-      if (settled) {
-        return;
-      }
-
-      settled = true;
-      clearTimeout(timeoutId);
-      callback(value);
-    };
-
-    const cleanup = () => {
-      if (oauthServerState?.server === server) {
-        oauthServerState = null;
-      }
-    };
-
-    server = http.createServer(async (req, res) => {
-      if (req.url.startsWith('/oauth2callback')) {
-        const url = new URL(req.url, `http://localhost:${PORT}`);
-        const code = url.searchParams.get('code');
-
-        if (code) {
-          try {
-            const tokenOptions = { code };
-            if (usePkce) {
-              tokenOptions.codeVerifier = pkceCodeVerifier;
-            }
-            const { tokens } = await oauth2Client.getToken(tokenOptions);
-            saveToken(tokens);
-
-            res.writeHead(200, { 'Content-Type': 'text/html' });
-            res.end(`
-              <html>
-                <body style="display:flex;justify-content:center;align-items:center;height:100vh;font-family:system-ui;">
-                  <div style="text-align:center;">
-                    <h1 style="color:#4ade80;">✓ Success!</h1>
-                    <p>You can close this window and return to the app.</p>
-                  </div>
-                </body>
-              </html>
-            `);
-
-            if (mainWindow) {
-              mainWindow.webContents.send('auth-success');
-            }
-
-            updateTrayMenu();
-
-            setTimeout(() => server.close(), 1000);
-            finish(resolve, true);
-          } catch (err) {
-            res.writeHead(500);
-            res.end('Error exchanging code for token: ' + err.message);
-            finish(reject, err);
-            server.close();
-          }
-        } else {
-          res.writeHead(400);
-          res.end('No code received');
-          const error = new Error('No code received');
-          finish(reject, error);
-          server.close();
-        }
-      } else {
-        res.writeHead(404);
-        res.end('Not found');
-      }
-    });
-
-    oauthServerState = {
-      server,
-      startupPromise: null,
-    };
-
-    server.once('error', (error) => {
-      cleanup();
-      finish(reject, error);
-    });
-
-    server.once('close', () => {
-      cleanup();
-    });
-
-    server.listen(PORT, () => {
-      console.log(`OAuth server listening on port ${PORT}`);
-      resolve(true);
-    });
-
-    timeoutId = setTimeout(() => {
-      const timeoutError = new Error('OAuth timeout');
-      finish(reject, timeoutError);
-      server.close();
-    }, 120000);
-  });
-
-  if (oauthServerState) {
-    oauthServerState.startupPromise = startupPromise;
+  let timer;
+  try {
+    await Promise.race([
+      oauth2Client.revokeToken(value),
+      new Promise((_resolve, reject) => {
+        timer = setTimeout(() => reject(new Error('Timed out')), 10000);
+      }),
+    ]);
+    return true;
+  } catch (err) {
+    log('warn', 'Could not revoke Google access', { error: err.message });
+    return false;
+  } finally {
+    clearTimeout(timer);
   }
+}
 
-  return startupPromise;
+async function finishSignIn(signIn) {
+  try {
+    const tokens = await signIn.tokens;
+    tokenStore.save(tokens);
+    useToken(tokens);
+    updateTrayMenu();
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('auth-success');
+    }
+  } catch (err) {
+    if (err.code !== 'SIGN_IN_CANCELLED') {
+      log('error', 'Google sign-in failed', { error: err.message });
+      emitFileError(formatUserFacingError(err));
+    }
+  } finally {
+    if (activeSignIn === signIn) {
+      activeSignIn = null;
+    }
+  }
 }
 
 async function uploadToDrive(filePath) {
@@ -779,6 +683,10 @@ async function handleFile(filePath, showWindowOnError = true) {
     return { success: true, url: result.webViewLink };
   } catch (error) {
     log('error', 'Failed to handle file', { filePath, fileName, error: error.message, stack: error.stack });
+    if (isSignInRejected(error)) {
+      forgetToken();
+      throw new Error('Not authenticated. Please login with Google again.');
+    }
     throw error;
   }
 }
@@ -810,7 +718,7 @@ async function processFile(filePath, showWindowOnError = true) {
 
 ipcMain.handle('check-auth', async () => {
   const hasCredentials = loadCredentials();
-  const hasToken = hasCredentials && loadToken();
+  let hasToken = hasCredentials && loadToken();
   
   let userInfo = null;
   if (hasToken && drive) {
@@ -823,6 +731,10 @@ ipcMain.handle('check-auth', async () => {
       };
     } catch (err) {
       log('warn', 'Could not load Google account profile', { error: err.message });
+      if (isSignInRejected(err)) {
+        forgetToken();
+        hasToken = false;
+      }
     }
   }
   
@@ -839,21 +751,17 @@ ipcMain.handle('get-auth-url', async () => {
     return { error: 'Google credentials not configured. Add a credentials.json file, then try again.' };
   }
   
-  const authUrl = await getAuthUrl();
-  if (!authUrl) {
-    return { error: 'Failed to generate auth URL' };
-  }
-
   try {
-    await startOAuthServer();
+    await activeSignIn?.cancel();
+    const signIn = await startSignIn({ client: oauth2Client, credentials });
+    activeSignIn = signIn;
+    finishSignIn(signIn);
+    await shell.openExternal(signIn.authUrl);
+    return { success: true };
   } catch (error) {
-    console.error('Failed to start OAuth server:', error);
+    log('error', 'Could not start Google sign-in', { error: error.message });
     return { error: formatUserFacingError(error) };
   }
-  
-  await shell.openExternal(authUrl);
-  
-  return { success: true };
 });
 
 ipcMain.handle('upload-file', (event, filePath) => {
@@ -876,14 +784,12 @@ ipcMain.handle('open-credentials-folder', async () => {
   return { success: !result, error: result || null };
 });
 
-ipcMain.handle('clear-auth', () => {
+ipcMain.handle('clear-auth', async () => {
   try {
-    if (fs.existsSync(TOKEN_PATH)) {
-      fs.unlinkSync(TOKEN_PATH);
-    }
-    drive = null;
-    updateTrayMenu();
-    return { success: true };
+    loadToken();
+    const token = storedToken;
+    forgetToken();
+    return { success: true, revoked: await revokeToken(token) };
   } catch (err) {
     return { error: err.message };
   }

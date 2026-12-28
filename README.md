@@ -105,13 +105,14 @@ npm run electron:build
 ## File Locations
 
 - **Credentials**: `~/Library/Application Support/gopen/credentials.json` (macOS) / `%APPDATA%\gopen\credentials.json` (Windows)
-- **Auth Token**: `~/Library/Application Support/gopen/token.json`
+- **Auth Token**: `~/Library/Application Support/gopen/token.json` (encrypted with the system keychain when available)
 - **Upload Cache**: `~/Library/Application Support/gopen/uploaded-files.json`
 
 ## Privacy
 
 - You provide your own Google OAuth credentials; the app does not ship with any
-- Auth tokens are stored locally on the user’s computer
+- Auth tokens are stored locally on the user’s computer, encrypted when the system supports it
+- **Sign out** deletes the local token and revokes the app’s access with Google
 - The app only accesses files it creates or uploads with its granted scope
 - No data is sent to third-party servers outside Google APIs used for conversion and storage
 

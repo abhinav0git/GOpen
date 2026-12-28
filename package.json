@@ -7,6 +7,7 @@
     "dev": "vite --strictPort",
     "build": "vite build",
     "preview": "vite preview",
+    "test": "node --test test/*.test.js",
     "electron:dev": "concurrently --kill-others-on-fail --names vite,electron --prefix-colors cyan,magenta \"npm run dev\" \"wait-on http://localhost:5173 && cross-env VITE_DEV_SERVER_URL=http://localhost:5173 ELECTRON_ENABLE_LOGGING=1 electron .\"",
     "electron:open-file": "cross-env VITE_DEV_SERVER_URL=http://localhost:5173 electron . --",
     "icon:generate": "npx --yes icon-gen -i public/icon.svg -o build --icns --ico && mv -f build/app.icns build/icon.icns && mv -f build/app.ico build/icon.ico",

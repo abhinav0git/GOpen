@@ -48,7 +48,27 @@ npm install
 npm run electron:dev
 ```
 
-Click **Sign in with Google** and test the supported flows.
+Click **Sign in with Google** and test the supported flows. On macOS, choose **Always Allow** if asked for keychain access.
+
+Development uses its own data folder, `gopen-dev`, so it does not touch the installed app's sign-in.
+
+## Step 6: Run the Tests
+
+```bash
+npm test
+```
+
+The tests cover the sign-in flow and token storage. They use a fake Google server, so no credentials are needed.
+
+## Where Things Are
+
+- `electron/main.js`: app window, menu bar, uploads
+- `electron/oauth.js`: Google sign-in
+- `electron/token-store.js`: encrypted token storage
+- `src/`: the app's interface
+- `docs/`: homepage and privacy policy, published with GitHub Pages from `dev`
+
+If you change what the app stores or sends, update `docs/privacy.html` too.
 
 ## Supported File Types
 
@@ -64,6 +84,8 @@ After adding their own `credentials.json`, users just:
 
 1. Open the app
 2. Click **Sign in with Google**
-3. Double-click a supported local file
+3. Right-click a supported file, choose **Open With**, then **GOpen**
+
+Double-click works too, once GOpen is the default app for that file type. See **Make double-click work** in the README.
 
 Builds do not include `credentials.json`. Each user adds their own once, as described in **First-time setup** in the README.

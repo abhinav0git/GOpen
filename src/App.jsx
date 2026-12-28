@@ -235,7 +235,7 @@ function App() {
                   ))}
                 </ul>
               ) : (
-                <p className="empty-hint">Double-click a file to open it.</p>
+                <p className="empty-hint">Right-click a file, choose Open With, then GOpen.</p>
               )}
             </section>
           )}

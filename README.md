@@ -1,16 +1,20 @@
 # GOpen
 
-A simple app that lets you double-click supported local files and open them directly in the right Google app. No more manual importing.
+Open local files in Google Docs, Sheets and Slides without importing them by hand. GOpen uploads the file to your Google Drive and opens it in your browser.
+
+[Website](https://abhinav0git.github.io/GOpen/) · [Privacy policy](https://abhinav0git.github.io/GOpen/privacy.html)
 
 ## Download & Install
 
-Get the latest installer from [GitHub Releases](https://github.com/abhinav0git/GOpen/releases):
+Installers will be published on [GitHub Releases](https://github.com/abhinav0git/GOpen/releases). There is no release yet, so for now [build it from source](#setup-for-developers).
+
+Once a release is available:
 
 - **macOS (Apple Silicon):** open `GOpen-<version>-arm64.dmg` and drag **GOpen** into Applications.
-- **Windows:** run the `GOpen Setup <version>.exe` installer (or use the portable `.zip`).
+- **Windows (not tested yet):** run the `GOpen Setup <version>.exe` installer (or use the portable `.zip`).
 
 > The app is not code-signed yet, so your OS shows a warning the first time:
-> - **macOS:** right-click the app → **Open** (or System Settings → Privacy & Security → **Open Anyway**).
+> - **macOS:** open the app once, then go to System Settings → Privacy & Security → **Open Anyway**.
 > - **Windows:** click **More info → Run anyway** on the SmartScreen prompt.
 
 ## First-time setup (bring your own credentials)
@@ -34,7 +38,7 @@ The app has an **Open credentials folder** button that takes you straight there.
 
 ## Features
 
-- **Double-click supported files** to open them in Google Workspace apps
+- **Open With support** for the file types above, or double-click once GOpen is their default app
 - **Automatic upload** to Google Drive with conversion when supported
 - **Simple Google login** through your browser
 - **Converted files are saved** to your Google Drive
@@ -80,6 +84,9 @@ npm install
 # Run in development
 npm run electron:dev
 
+# Run the tests
+npm test
+
 # Build for production
 npm run electron:build
 ```
@@ -89,14 +96,23 @@ npm run electron:build
 1. Open the app
 2. Click **Sign in with Google**
 3. Approve access in your browser
-4. Double-click a supported file on your computer:
+4. Right-click a supported file, choose **Open With**, then **GOpen**:
    - CSV or XLSX → Google Sheets
    - DOCX or TXT → Google Docs
    - PPTX → Google Slides
 
+### Make double-click work
+
+Double-click uses GOpen only after you set it as the default app for that file type:
+
+- **macOS:** right-click a file → **Get Info** → under **Open with** select **GOpen** → **Change All...**
+- **Windows:** right-click a file → **Open with** → **Choose another app** → select **GOpen** → **Always**
+
+Repeat this for each file type you want.
+
 ## How It Works
 
-1. User double-clicks a supported local file
+1. User opens a supported local file with GOpen
 2. App uploads it to Google Drive via API
 3. Google converts it into the target Google app format when supported
 4. App opens the resulting file in the browser
@@ -137,13 +153,13 @@ Product direction: open local files directly into the corresponding Google web a
 
 Click **Sign in with Google** and complete the OAuth flow.
 
-### Supported file does not open on double-click
+### Double-click opens a different app
 
-Associate the file type with this app:
+GOpen is not the default app for that file type yet. See [Make double-click work](#make-double-click-work).
 
-1. Right-click the file → **Get Info**
-2. Under **Open with**, select **GOpen**
-3. Click **Change All...**
+### macOS asks for keychain access
+
+GOpen keeps the key for your encrypted sign-in in the keychain. Choose **Always Allow**. Because builds are not signed yet, macOS may ask again after an update.
 
 ### Login fails
 

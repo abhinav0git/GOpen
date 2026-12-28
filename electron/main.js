@@ -857,6 +857,9 @@ app.whenReady().then(() => {
   if (pendingFile) {
     queueFileOpen(pendingFile);
     pendingFile = null;
+  } else if (!loadToken()) {
+    // GOpen otherwise starts quietly in the menu bar, which leaves new users with nothing to click.
+    showMainWindow();
   }
 });
 

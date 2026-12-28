@@ -49,12 +49,12 @@ export default function FileTypeIcon({ fileName, targetLabel, size = 'md' }) {
     >
       {kind === 'spreadsheet' && (
         <svg viewBox="0 0 24 24" fill="currentColor">
-          <path d="M4 4h16v16H4V4zm2 2v12h12V6H6zm2 2h3v3H8V8zm4 0h3v3h-3V8zM8 13h3v3H8v-3zm4 0h3v3h-3v-3z" />
+          <path fillRule="evenodd" d="M5.5 4h13A1.5 1.5 0 0 1 20 5.5v13a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18.5v-13A1.5 1.5 0 0 1 5.5 4ZM6 6v5h5V6H6Zm7 0v5h5V6h-5Zm-7 7v5h5v-5H6Zm7 0v5h5v-5h-5Z" />
         </svg>
       )}
       {kind === 'document' && (
         <svg viewBox="0 0 24 24" fill="currentColor">
-          <path d="M6 2h8l4 4v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zm7 1.5V8h4.5L13 3.5zM8 11h8v2H8v-2zm0 4h8v2H8v-2z" />
+          <path fillRule="evenodd" d="M6 2h8l6 6v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2Zm2 9v2h8v-2H8Zm0 4v2h8v-2H8Z" />
         </svg>
       )}
       {kind === 'presentation' && (

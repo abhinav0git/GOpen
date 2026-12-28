@@ -80,13 +80,7 @@
         "LSUIElement": true
       },
       "target": [
-        {
-          "target": "dmg",
-          "arch": [
-            "arm64",
-            "x64"
-          ]
-        }
+        "dmg"
       ],
       "artifactName": "GOpen-mac-${arch}.${ext}"
     },

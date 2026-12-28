@@ -16,7 +16,19 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest]
+        # Each Mac installer needs its own job. Built together, they mount disk images
+        # with the same name and break each other.
+        include:
+          - name: mac-arm64
+            os: macos-latest
+            args: --mac --arm64
+          - name: mac-x64
+            os: macos-latest
+            args: --mac --x64
+          - name: windows
+            os: windows-latest
+            args: --win --x64
+    name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -46,14 +58,14 @@ jobs:
           printf '%s' "$GOOGLE_DESKTOP_CREDENTIALS" > release-credentials/credentials.json
 
       - name: Build installers
-        run: npx electron-builder --publish never
+        run: npx electron-builder ${{ matrix.args }} --publish never
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
           REQUIRE_GOOGLE_CREDENTIALS: ${{ github.ref_type == 'tag' }}
 
       - uses: actions/upload-artifact@v4
         with:
-          name: gopen-${{ matrix.os }}
+          name: gopen-${{ matrix.name }}
           if-no-files-found: error
           path: |
             release/*.dmg

@@ -1,6 +1,6 @@
 # Developer Quick Setup
 
-This takes about 5 minutes. Once you do this, users can simply click **Sign in with Google** and start opening supported files.
+This takes about 5 minutes and sets up Google sign-in for local development.
 
 ## Step 1: Create Google Cloud Project
 
@@ -31,11 +31,8 @@ This takes about 5 minutes. Once you do this, users can simply click **Sign in w
 
 ### Create the OAuth Client
 
-- Application type: **Web application**
+- Application type: **Desktop app**
 - Name: **GOpen**
-- Under **Authorized redirect URIs**:
-  - Click **+ ADD URI**
-  - Enter exactly: `http://localhost:3000/oauth2callback`
 - Click **CREATE**
 
 ## Step 4: Download Credentials
@@ -63,10 +60,10 @@ Click **Sign in with Google** and test the supported flows.
 
 ## For Users
 
-Users do not need to do any of this. They just:
+After adding their own `credentials.json`, users just:
 
 1. Open the app
 2. Click **Sign in with Google**
 3. Double-click a supported local file
 
-The `credentials.json` file is bundled with the app, so users never need to manage it manually.
+Builds do not include `credentials.json`. Each user adds their own once, as described in **First-time setup** in the README.

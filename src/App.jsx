@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import ConnectGoogleDrive from './components/ConnectGoogleDrive';
 import FileTypeIcon from './components/FileTypeIcon';
 import UserAvatar from './components/UserAvatar';
+import SetupCredentials from './components/SetupCredentials';
 
 function App() {
   const [authStatus, setAuthStatus] = useState({
@@ -11,8 +12,8 @@ function App() {
   });
   const [recentFiles, setRecentFiles] = useState([]);
   const [isLoading, setIsLoading] = useState(false);
-  const [error, setError] = useState('');
-  const [success, setSuccess] = useState('');
+  const [notice, setNotice] = useState(null);
+  const [authChecked, setAuthChecked] = useState(false);
 
   useEffect(() => {
     checkAuth();
@@ -27,7 +28,7 @@ function App() {
     });
 
     const removeAuthSuccessListener = window.electronAPI.onAuthSuccess(() => {
-      setSuccess('Connected to Google Drive');
+      showSuccess('Connected to Google Drive');
       checkAuth();
     });
 
@@ -42,6 +43,15 @@ function App() {
     };
   }, []);
 
+  useEffect(() => {
+    if (!notice || notice.sticky) {
+      return undefined;
+    }
+
+    const timer = setTimeout(() => setNotice(null), 5000);
+    return () => clearTimeout(timer);
+  }, [notice]);
+
   const checkAuth = async () => {
     try {
       const status = await window.electronAPI?.checkAuth();
@@ -50,6 +60,8 @@ function App() {
       }
     } catch (err) {
       console.error('Error checking auth:', err);
+    } finally {
+      setAuthChecked(true);
     }
   };
 
@@ -64,8 +76,7 @@ function App() {
 
   const handleAuth = async () => {
     setIsLoading(true);
-    setError('');
-    setSuccess('');
+    setNotice(null);
 
     try {
       const result = await window.electronAPI?.getAuthUrl();
@@ -73,7 +84,7 @@ function App() {
         showError(result.error);
         return;
       }
-      setSuccess('Complete sign-in in your browser, then return here.');
+      showSuccess('Complete sign-in in your browser, then return here.', { sticky: true });
     } catch (err) {
       showError(err.message);
     } finally {
@@ -83,18 +94,25 @@ function App() {
 
   const handleClearAuth = async () => {
     try {
-      await window.electronAPI?.clearAuth();
-      setAuthStatus({ hasCredentials: false, isAuthenticated: false, user: null });
-      setSuccess('Signed out.');
+      const result = await window.electronAPI?.clearAuth();
+      await checkAuth();
+      if (result?.error) {
+        showError(result.error);
+        return;
+      }
+      showSuccess(
+        result?.revoked
+          ? 'Signed out.'
+          : 'Signed out here. To remove access fully, visit myaccount.google.com/connections.'
+      );
     } catch (err) {
       showError(err.message);
     }
   };
 
-  const handleOpenRecentFile = async (filePath) => {
+  const handleOpenRecentFile = async ({ filePath, fileName }) => {
     try {
-      setError('');
-      setSuccess(`Opening ${filePath.split('/').pop()}…`);
+      showSuccess(`Opening ${fileName}…`, { sticky: true });
       const result = await window.electronAPI?.uploadFile(filePath);
 
       if (result?.error) {
@@ -102,7 +120,7 @@ function App() {
         return;
       }
 
-      setSuccess(`Opened ${filePath.split('/').pop()}`);
+      showSuccess(`Opened ${fileName}`);
     } catch (err) {
       showError(err.message);
     }
@@ -116,12 +134,34 @@ function App() {
     }
   };
 
-  const showError = (msg) => {
-    setError(msg);
-    setTimeout(() => setError(''), 5000);
+  const handleOpenCredentialsFolder = async () => {
+    try {
+      const result = await window.electronAPI?.openCredentialsFolder?.();
+      if (result?.error) {
+        showError(result.error);
+      }
+    } catch (err) {
+      showError(err.message);
+    }
   };
 
+  const showSuccess = (text, { sticky = false } = {}) => {
+    setNotice({ type: 'success', text, sticky });
+  };
+
+  const showError = (message) => {
+    // Electron prefixes errors that cross from the main process.
+    const text = message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
+    setNotice({ type: 'error', text });
+  };
+
+  const hasCredentials = authStatus.hasCredentials;
   const isAuthenticated = authStatus.isAuthenticated;
+
+  // Wait for the sign-in state, so the signed-out screen never flashes for signed-in users.
+  if (!authChecked) {
+    return <div className="app-shell" />;
+  }
 
   return (
     <div className={`app-shell ${isAuthenticated ? 'app-shell--minimal' : ''}`}>
@@ -129,7 +169,7 @@ function App() {
         {!isAuthenticated && <div className="app-header-accent" aria-hidden="true" />}
         <div className="app-header-inner">
           <div className="app-logo">
-            <img src="/icon.svg" alt="" />
+            <img src="./icon.svg" alt="" />
           </div>
           <div className="app-header-copy">
             {!isAuthenticated && <p className="app-eyebrow">Google Workspace</p>}
@@ -145,9 +185,6 @@ function App() {
 
       <main className="app-main">
         <div className="app-content">
-          {error && <div className="toast toast-error">{error}</div>}
-          {success && <div className="toast toast-success">{success}</div>}
-
           {isAuthenticated && authStatus.user && (
             <div className="account-strip">
               <UserAvatar name={authStatus.user.name} photoUrl={authStatus.user.photoUrl} />
@@ -162,26 +199,35 @@ function App() {
             </div>
           )}
 
-          {!isAuthenticated && (
+          {!isAuthenticated && hasCredentials && (
             <ConnectGoogleDrive isLoading={isLoading} onSignIn={handleAuth} />
           )}
 
+          {!isAuthenticated && !hasCredentials && (
+            <SetupCredentials
+              credentialsPath={authStatus.credentialsPath}
+              onCheckAgain={checkAuth}
+              onOpenFolder={handleOpenCredentialsFolder}
+            />
+          )}
+
           {isAuthenticated && (
-            <section className="recent-section">
-              <p className="section-label">Recent</p>
+            <section className="recent-section" aria-labelledby="recent-heading">
+              <h2 id="recent-heading" className="section-label">Recent</h2>
               {recentFiles.length > 0 ? (
                 <ul className="recent-files-list">
                   {recentFiles.map((file) => (
                     <li key={file.filePath} className="recent-file-item">
                       <FileTypeIcon fileName={file.fileName} targetLabel={file.targetLabel} size="sm" />
                       <div className="recent-file-meta">
-                        <p className="recent-file-name">{file.fileName}</p>
+                        <p className="recent-file-name" title={file.filePath}>{file.fileName}</p>
                         <p className="recent-file-target">{file.targetLabel}</p>
                       </div>
                       <button
                         type="button"
-                        className="btn-text"
-                        onClick={() => handleOpenRecentFile(file.filePath)}
+                        className="btn-open"
+                        aria-label={`Open ${file.fileName}`}
+                        onClick={() => handleOpenRecentFile(file)}
                       >
                         Open
                       </button>
@@ -195,6 +241,15 @@ function App() {
           )}
         </div>
       </main>
+
+      {notice && (
+        <div
+          className={`toast toast-${notice.type}`}
+          role={notice.type === 'error' ? 'alert' : 'status'}
+        >
+          {notice.text}
+        </div>
+      )}
 
       <footer className="app-toolbar">
         <div className="toolbar-inner">
